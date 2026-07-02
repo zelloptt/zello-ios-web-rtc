@@ -20,6 +20,7 @@ set -euo pipefail
 #   OUTPUT_DIR=$WORKDIR/src/out_ios_libs   # must live under the source tree
 #   RUN_GCLIENT_HOOKS=1
 #   AUTO_COMMIT=1                          # 0 = don't git-commit Artifacts/WebRTC.zip
+#   TAG=x.y.z                              # semver tag for the artifact commit (prompts if unset)
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -200,7 +201,40 @@ commit_artifact() {
   fi
 
   git commit -m "Build WebRTC M-milestone $MILESTONE (branch-heads/$MILESTONE)" -- Artifacts/WebRTC.zip
-  log "committed Artifacts/WebRTC.zip — tag a release when ready"
+  log "committed Artifacts/WebRTC.zip"
+
+  tag_artifact
+}
+
+# Tag the artifact commit with a semver release version (what SPM consumers
+# pin against). Pass TAG=x.y.z for non-interactive runs; otherwise prompts.
+# Empty input skips tagging.
+tag_artifact() {
+  local tag="${TAG:-}"
+
+  if [ -z "$tag" ]; then
+    if [ ! -t 0 ]; then
+      log "no TTY and no TAG set — skipping tag (run: git tag <x.y.z>)"
+      return
+    fi
+    local last_tag
+    last_tag="$(git describe --tags --abbrev=0 2>/dev/null || echo "none")"
+    printf '[build-webrtc-ios] release tag for this build (semver x.y.z, empty to skip) [last: %s]: ' "$last_tag"
+    read -r tag
+  fi
+
+  if [ -z "$tag" ]; then
+    log "no tag given — skipping (run: git tag <x.y.z> later)"
+    return
+  fi
+
+  if ! printf '%s' "$tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    log "invalid semver '$tag' — skipping (run: git tag <x.y.z> later)"
+    return
+  fi
+
+  git tag "$tag"
+  log "tagged $tag — push with: git push origin master $tag"
 }
 
 # Remove the ~6GB source checkout after a successful build. Set KEEP_WORKDIR=1

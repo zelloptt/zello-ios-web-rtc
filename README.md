@@ -35,7 +35,9 @@ The framework is **not** downloaded — it is built from source. To produce a ne
    tens of minutes. Set `KEEP_WORKDIR=1 make buildfw` to keep the checkout for
    faster follow-up builds.
 3. The script commits the regenerated `Artifacts/WebRTC.zip` automatically
-   (`AUTO_COMMIT=0` to opt out). Tag the release yourself.
+   (`AUTO_COMMIT=0` to opt out) and prompts for a semver release tag
+   (`TAG=x.y.z` to pass it non-interactively; empty input skips).
+4. Push: `git push origin master <tag>`.
 
 ### What `make buildfw` does
 
