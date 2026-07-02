@@ -44,6 +44,28 @@ RUN_GCLIENT_HOOKS="${RUN_GCLIENT_HOOKS:-1}"
 
 log() { printf '[build-webrtc-ios] %s\n' "$*"; }
 
+# Retry a command up to SYNC_RETRIES times with SYNC_RETRY_DELAY seconds between
+# attempts. googlesource.com rate-limits burst clones (HTTP 429); a plain retry
+# after a pause typically clears it.
+SYNC_RETRIES="${SYNC_RETRIES:-3}"
+SYNC_RETRY_DELAY="${SYNC_RETRY_DELAY:-60}"
+
+retry() {
+  local attempt=1
+  while true; do
+    if "$@"; then
+      return 0
+    fi
+    if [ "$attempt" -ge "$SYNC_RETRIES" ]; then
+      log "command failed after $attempt attempts: $*"
+      return 1
+    fi
+    log "attempt $attempt/$SYNC_RETRIES failed (likely rate limit); retrying in ${SYNC_RETRY_DELAY}s: $*"
+    sleep "$SYNC_RETRY_DELAY"
+    attempt=$((attempt + 1))
+  done
+}
+
 require_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
     log "missing required command: $1"
@@ -64,7 +86,7 @@ setup_workspace() {
   if [ ! -d src ]; then
     log "fetching $FETCH_TARGET workspace (~6GB, one time)"
     # shellcheck disable=SC2086
-    fetch $FETCH_ARGS "$FETCH_TARGET"
+    retry fetch $FETCH_ARGS "$FETCH_TARGET"
   fi
 }
 
@@ -73,12 +95,12 @@ sync_sources() {
   cd "$WORKDIR/src"
 
   log "checking out $BRANCH"
-  git fetch origin "refs/$BRANCH"
+  retry git fetch origin "refs/$BRANCH"
   git checkout -f -B "$BRANCH" FETCH_HEAD
 
   cd "$WORKDIR"
   log "running gclient sync"
-  gclient sync --with_branch_heads
+  retry gclient sync --with_branch_heads
 
   if [ "$RUN_GCLIENT_HOOKS" = "1" ]; then
     log "running gclient runhooks"
