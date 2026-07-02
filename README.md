@@ -34,7 +34,8 @@ The framework is **not** downloaded — it is built from source. To produce a ne
    (gitignored), builds, then deletes the checkout on success. Full build takes
    tens of minutes. Set `KEEP_WORKDIR=1 make buildfw` to keep the checkout for
    faster follow-up builds.
-3. Commit the regenerated `Artifacts/WebRTC.zip` and tag the release.
+3. The script commits the regenerated `Artifacts/WebRTC.zip` automatically
+   (`AUTO_COMMIT=0` to opt out). Tag the release yourself.
 
 ### What `make buildfw` does
 

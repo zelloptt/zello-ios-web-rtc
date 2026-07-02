@@ -19,6 +19,7 @@ set -euo pipefail
 #   FETCH_ARGS="--nohooks --no-history"
 #   OUTPUT_DIR=$WORKDIR/src/out_ios_libs   # must live under the source tree
 #   RUN_GCLIENT_HOOKS=1
+#   AUTO_COMMIT=1                          # 0 = don't git-commit Artifacts/WebRTC.zip
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -41,6 +42,7 @@ ROOT_BUNDLE_URL="${ROOT_BUNDLE_URL:-https://curl.se/ca/cacert.pem}"
 OUTPUT_DIR="${OUTPUT_DIR:-$WORKDIR/src/out_ios_libs}"
 ARTIFACTS_DIR="$REPO_ROOT/Artifacts"
 RUN_GCLIENT_HOOKS="${RUN_GCLIENT_HOOKS:-1}"
+AUTO_COMMIT="${AUTO_COMMIT:-1}"
 
 log() { printf '[build-webrtc-ios] %s\n' "$*"; }
 
@@ -180,7 +182,25 @@ package_zip() {
 
   log "done"
   du -sh "$zip_path"
-  log "commit Artifacts/WebRTC.zip and tag this build (milestone $MILESTONE)"
+}
+
+# Commit the rebuilt artifact. Set AUTO_COMMIT=0 to leave it staged-but-uncommitted.
+commit_artifact() {
+  if [ "$AUTO_COMMIT" != "1" ]; then
+    log "AUTO_COMMIT=0, not committing Artifacts/WebRTC.zip"
+    return
+  fi
+
+  cd "$REPO_ROOT"
+  git add Artifacts/WebRTC.zip
+
+  if git diff --cached --quiet -- Artifacts/WebRTC.zip; then
+    log "Artifacts/WebRTC.zip unchanged, nothing to commit"
+    return
+  fi
+
+  git commit -m "Build WebRTC M-milestone $MILESTONE (branch-heads/$MILESTONE)" -- Artifacts/WebRTC.zip
+  log "committed Artifacts/WebRTC.zip — tag a release when ready"
 }
 
 # Remove the ~6GB source checkout after a successful build. Set KEEP_WORKDIR=1
@@ -206,6 +226,7 @@ main() {
   build_xcframework
   strip_dsyms
   package_zip
+  commit_artifact
   cleanup_workdir
 }
 
