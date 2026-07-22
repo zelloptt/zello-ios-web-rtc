@@ -52,6 +52,7 @@ webrtc.env (version pin)
   → patch/agc/apply_agc.sh (export WebRTCAGC as public framework class)
   → build_ios_libs.py → WebRTC.xcframework
   → strip dSYMs
+  → verify_agc (fails the build if the AGC export regressed)
   → zip → Artifacts/WebRTC.zip
 ```
 
@@ -88,17 +89,28 @@ How: `patch/agc/apply_agc.sh` (called by the build script right after
 - `modules/audio_processing/agc/BUILD.gn`: widens `legacy_agc`'s `visibility`
   to allow the dep from `//sdk`.
 
-**On a milestone bump, re-verify:**
+**On a milestone bump, `make buildfw` alone is enough for the common case.**
+The build fails loudly instead of silently regressing:
 
-1. The GN anchors still match — `apply_agc.sh` fails loudly if an anchor is
-   gone; fix the anchors, don't hand-edit the checkout.
-2. `modules/audio_processing/agc/legacy/` still exists upstream. If Google
-   deletes legacy AGC1, `apply_agc.sh` must also copy the five legacy sources
-   (`analog_agc.{cc,h}`, `digital_agc.{cc,h}`, `gain_control.h`) into the tree
-   and grow the `webrtc_agc_objc` target accordingly.
-3. Artifact checks: `WebRTCAGC.h` present in both slices' `Headers/`,
-   `nm -gU ... | grep '_OBJC_CLASS_$_WebRTCAGC'` on the device slice, and the
-   umbrella header/modulemap mentions `WebRTCAGC`.
+- `apply_agc.sh` exits naming the missing anchor if a GN anchor moved —
+  fix the anchor in the script, don't hand-edit the checkout.
+- `verify_agc` (a build step) fails the build unless every slice ships
+  `Headers/WebRTCAGC.h`, imports it from the umbrella `WebRTC.h`, and exports
+  `_OBJC_CLASS_$_WebRTCAGC` from every architecture.
+
+Manual follow-ups only when upstream actually changes the AGC:
+
+1. If Google deletes `modules/audio_processing/agc/legacy/`, `apply_agc.sh`
+   must also copy the five legacy sources (`analog_agc.{cc,h}`,
+   `digital_agc.{cc,h}`, `gain_control.h`) into the tree and grow the
+   `webrtc_agc_objc` target accordingly.
+2. If the legacy AGC sources changed upstream (check
+   `git log <old>..<new> -- modules/audio_processing/agc/legacy/` in the
+   checkout), re-run `patch/agc/equivalence/run_equivalence.sh` to re-verify
+   behavior against the previously shipped implementation. It needs
+   `MINIWEBRTC_DIR` pointing at an app-repo checkout that still contains
+   `MiniWebRTC/MiniWebRTC` (a pre-cutover ref once MiniWebRTC is deleted)
+   and `WEBRTC_SRC` pointing at the synced checkout.
 
 ### Requirements
 
