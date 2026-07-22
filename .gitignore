@@ -2,3 +2,4 @@
 .build/
 .webrtc-build/
 *.xcframework
+patch/agc/equivalence/out/
