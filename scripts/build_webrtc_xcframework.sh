@@ -178,6 +178,42 @@ strip_dsyms() {
   done
 }
 
+# Fail the build if the AGC export regressed (e.g. after a milestone bump):
+# every slice must ship the header, list it in the umbrella header, and export
+# the class symbol from every architecture in the slice binary.
+verify_agc() {
+  local xcf="$OUTPUT_DIR/WebRTC.xcframework"
+  log "verifying WebRTCAGC export"
+
+  local fw slice arch found=0
+  for fw in "$xcf"/*/WebRTC.framework; do
+    [ -d "$fw" ] || continue
+    found=$((found + 1))
+    slice="$(basename "$(dirname "$fw")")"
+
+    if [ ! -f "$fw/Headers/WebRTCAGC.h" ]; then
+      log "AGC verify failed: $slice missing Headers/WebRTCAGC.h"
+      exit 1
+    fi
+    if ! grep -q "WebRTCAGC.h" "$fw/Headers/WebRTC.h"; then
+      log "AGC verify failed: $slice umbrella header does not import WebRTCAGC.h"
+      exit 1
+    fi
+    for arch in $(lipo -archs "$fw/WebRTC"); do
+      if ! nm -gU -arch "$arch" "$fw/WebRTC" | grep -q 'OBJC_CLASS_\$_WebRTCAGC'; then
+        log "AGC verify failed: _OBJC_CLASS_\$_WebRTCAGC not exported in $slice ($arch)"
+        exit 1
+      fi
+    done
+    log "AGC export OK in $slice"
+  done
+
+  if [ "$found" -eq 0 ]; then
+    log "AGC verify failed: no framework slices found in $xcf"
+    exit 1
+  fi
+}
+
 # Zip the xcframework into Artifacts/WebRTC.zip with stable, VCS-friendly output.
 package_zip() {
   local xcf="$OUTPUT_DIR/WebRTC.xcframework"
@@ -267,6 +303,7 @@ main() {
   patch_agc
   build_xcframework
   strip_dsyms
+  verify_agc
   package_zip
   commit_artifact
   cleanup_workdir
