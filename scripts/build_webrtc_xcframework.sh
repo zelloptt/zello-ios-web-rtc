@@ -124,6 +124,13 @@ patch_ssl_roots() {
   fi
 }
 
+# Export Zello's WebRTCAGC ObjC wrapper as a public class of WebRTC.framework.
+# Copies the wrapper into the tree and wires it into GN (idempotent, anchored
+# edits — see patch/agc/apply_agc.sh).
+patch_agc() {
+  bash "$REPO_ROOT/patch/agc/apply_agc.sh" "$WORKDIR/src"
+}
+
 build_xcframework() {
   export PATH="$WORKDIR/depot_tools:$PATH"
   local src_dir="$WORKDIR/src"
@@ -257,6 +264,7 @@ main() {
   setup_workspace
   sync_sources
   patch_ssl_roots
+  patch_agc
   build_xcframework
   strip_dsyms
   package_zip

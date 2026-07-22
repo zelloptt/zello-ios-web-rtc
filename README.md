@@ -7,6 +7,10 @@ Built from Google's WebRTC source at a pinned milestone, with an updated TLS
 root bundle so Let's Encrypt (ISRG) certificates validate. See
 [`patch/ssl-roots.md`](patch/ssl-roots.md).
 
+Additionally exports `WebRTCAGC` — Zello's ObjC++ wrapper around WebRTC's
+in-tree legacy AGC (`modules/audio_processing/agc/legacy/`) — as a public
+class of the framework. See [AGC export](#agc-export) below.
+
 ## Use it
 
 ```swift
@@ -45,12 +49,56 @@ The framework is **not** downloaded — it is built from source. To produce a ne
 webrtc.env (version pin)
   → fetch Google WebRTC source + pin branch-heads/<MILESTONE>
   → patch rtc_base/ssl_roots.h (Let's Encrypt / ISRG roots)
+  → patch/agc/apply_agc.sh (export WebRTCAGC as public framework class)
   → build_ios_libs.py → WebRTC.xcframework
   → strip dSYMs
   → zip → Artifacts/WebRTC.zip
 ```
 
 dSYMs are stripped (vendored prebuilt; internal frames aren't actionable).
+
+### AGC export
+
+The Zello app applies automatic gain control to recorded voice messages via a
+small ObjC++ wrapper (`WebRTCAGC`) over the `WebRtcAgc_*` legacy AGC1 C API.
+That API is not part of WebRTC's public ObjC surface, so historically the app
+vendored a copy of the AGC sources (`MiniWebRTC`). To keep a single source of
+AGC code, this repo compiles the wrapper **inside** the framework build against
+Google's in-tree AGC sources and exports it as a public ObjC class.
+
+The wrapper is adapted to the current legacy-AGC API (upstream split the old
+9-arg `WebRtcAgc_Process` into `WebRtcAgc_Analyze` + a gains-based
+`WebRtcAgc_Process` around M80, and `AudioBuffer` went float-only). Behavioral
+equivalence with the previously vendored copy was verified **bit-exact** by
+`patch/agc/equivalence/run_equivalence.sh`: it builds two host binaries — old
+vendored sources with the old call sequence vs M149 sources with the new call
+sequence — behind an identical wrapper-faithful driver, runs both over a
+deterministic corpus (silence / quiet / loud / level-step / speech-like /
+noise at 8, 16, 32 kHz), and diffs outputs sample-by-sample. Re-run it on
+milestone bumps (needs the app repo's `MiniWebRTC` checkout via
+`MINIWEBRTC_DIR` and a synced checkout via `WEBRTC_SRC`).
+
+How: `patch/agc/apply_agc.sh` (called by the build script right after
+`patch_ssl_roots`) copies `patch/agc/RTCWebRTCAGC/WebRTCAGC.{h,mm}` into
+`src/sdk/objc/api/agc/` and makes anchored, idempotent GN edits:
+
+- `sdk/BUILD.gn`: adds an `rtc_library("webrtc_agc_objc")` target, adds it to
+  `framework_objc`'s deps, and adds the header to the public header list
+  (which also feeds the generated umbrella header / modulemap).
+- `modules/audio_processing/agc/BUILD.gn`: widens `legacy_agc`'s `visibility`
+  to allow the dep from `//sdk`.
+
+**On a milestone bump, re-verify:**
+
+1. The GN anchors still match — `apply_agc.sh` fails loudly if an anchor is
+   gone; fix the anchors, don't hand-edit the checkout.
+2. `modules/audio_processing/agc/legacy/` still exists upstream. If Google
+   deletes legacy AGC1, `apply_agc.sh` must also copy the five legacy sources
+   (`analog_agc.{cc,h}`, `digital_agc.{cc,h}`, `gain_control.h`) into the tree
+   and grow the `webrtc_agc_objc` target accordingly.
+3. Artifact checks: `WebRTCAGC.h` present in both slices' `Headers/`,
+   `nm -gU ... | grep '_OBJC_CLASS_$_WebRTCAGC'` on the device slice, and the
+   umbrella header/modulemap mentions `WebRTCAGC`.
 
 ### Requirements
 
